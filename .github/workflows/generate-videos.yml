@@ -56,16 +56,18 @@ jobs:
       - name: Make scripts executable
         run: chmod +x scripts/*.sh
 
-      # ── Clone upstream source + submodules (fast) ─────────────
+      # ── Clone upstream source + submodules (fast, ~10 s) ──────
       - name: Clone ltx.cpp and submodules
         run: bash scripts/clone-ltx.sh
 
-      # ── Restore compiled build tree to skip ~2-3 min rebuild ─
+      # ── Restore compiled build tree (skip ~2-3 min rebuild) ──
+      #    Key bumped to v2 because build-ltx.sh now passes
+      #    -DGGML_SCHED_NO_REALLOC=ON, which invalidates older builds.
       - name: Restore build cache
         uses: actions/cache@v4
         with:
           path: ltx.cpp/build
-          key: ltx-build-v1
+          key: ltx-build-v2
 
       - name: Build ltx.cpp (incremental on cache hit)
         run: bash scripts/build-ltx.sh
@@ -78,18 +80,38 @@ jobs:
           timeout 10 ./ltx-generate --help \
             || echo "ℹ️  --help exited non-zero (expected for experimental builds)"
 
-      # ── Restore GGUF weights (~4 GB) to skip re-download ─────
-      - name: Restore model cache
-        id: cache-models
+      # ── Restore model files — three separate caches, each <10 GB ──
+      #    A single 14 GB cache entry would exceed GitHub's 10 GB per-repo
+      #    cap and silently fail to save, so we split by file.
+      - name: Restore DiT cache (~7.8 GB)
+        id: cache-dit
         uses: actions/cache@v4
         with:
-          path: ltx.cpp/models
-          key: ltx-models-q4km-v1
+          path: ltx.cpp/models/ltx-2.3-22b-dev-Q2_K.gguf
+          key: ltx-dit-q2k-v1
 
-      - name: Download models (only on cache miss)
-        if: steps.cache-models.outputs.cache-hit != 'true'
+      - name: Restore T5 cache (~4.8 GB)
+        id: cache-t5
+        uses: actions/cache@v4
+        with:
+          path: ltx.cpp/models/t5-v1_1-xxl-encoder-Q8_0.gguf
+          key: ltx-t5-q8-v1
+
+      - name: Restore VAE cache (~1.4 GB)
+        id: cache-vae
+        uses: actions/cache@v4
+        with:
+          path: ltx.cpp/models/ltx-2.3-22b-dev_video_vae.safetensors
+          key: ltx-vae-v1
+
+      - name: Download models (only when any cache missed)
+        if: >
+          steps.cache-dit.outputs.cache-hit != 'true' ||
+          steps.cache-t5.outputs.cache-hit  != 'true' ||
+          steps.cache-vae.outputs.cache-hit != 'true'
         run: bash scripts/download-models.sh
-      
+
+      # ── Memory/disk diagnostic — visible before inference starts ──
       - name: Memory headroom
         run: |
           echo "──── /proc/meminfo ────"
@@ -98,7 +120,7 @@ jobs:
           du -h ltx.cpp/models/* 2>/dev/null || true
           echo "──── disk free ────"
           df -h .
-          
+
       # ── Run inference + mux to MP4 ────────────────────────────
       - name: Generate video – ${{ matrix.name }}
         run: |

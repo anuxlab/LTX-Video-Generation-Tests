@@ -4,7 +4,11 @@ set -euo pipefail
 if [ ! -d "ltx.cpp" ]; then
   git clone --depth 1 https://github.com/audiohacking/ltx.cpp.git
 fi
+
 cd ltx.cpp
+
+# ← FIX: initialise the ggml submodule before CMake runs
+git submodule update --init --recursive
 
 mkdir -p build
 cd build

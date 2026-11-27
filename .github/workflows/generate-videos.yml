@@ -42,6 +42,13 @@ jobs:
       # ← FIX 2: clone/build FIRST so ltx.cpp/models exists before we cache it.
       - name: Build ltx.cpp (CPU)
         run: bash scripts/build-ltx.sh
+      - name: Verify ltx-generate binary
+        run: |
+          set -e
+          test -x ltx-generate || { echo "❌ ltx-generate missing or not executable"; exit 1; }
+          file ltx-generate
+          # capture exit code without failing on non-zero (e.g. no --help flag)
+          timeout 10 ./ltx-generate --help || echo "ℹ️  --help exited non-zero (expected for experimental builds)"
 
       # ← FIX 3: cache the real directory, not a symlink target.
       - name: Cache GGUF models

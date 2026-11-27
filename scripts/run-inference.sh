@@ -17,14 +17,20 @@ done
 MODELS_DIR="ltx.cpp/models"
 BINARY="./ltx-generate"
 
-# Use find (never fails the pipeline) instead of ls | head
-DIT=$(find "$MODELS_DIR" -maxdepth 1 -name 'ltx-*-Q4_K_M.gguf' 2>/dev/null | head -1 || true)
-VAE=$(find "$MODELS_DIR" -maxdepth 1 -name '*vae*.safetensors'  2>/dev/null | head -1 || true)
-T5=$( find "$MODELS_DIR" -maxdepth 1 -name 't5-*.gguf'          2>/dev/null | head -1 || true)
+# ── FIX 1: explicitly prefer the *video* VAE, never the audio one ──
+DIT=$(find "$MODELS_DIR" -maxdepth 1 -name 'ltx-*-Q4_K_M.gguf'     2>/dev/null | head -1 || true)
+VAE=$(find "$MODELS_DIR" -maxdepth 1 -name '*video_vae*.safetensors' 2>/dev/null | head -1 || true)
+T5=$( find "$MODELS_DIR" -maxdepth 1 -name 't5-*.gguf'             2>/dev/null | head -1 || true)
+
+# Fallback: if only one *vae*.safetensors exists and it's NOT audio, use it.
+if [[ -z "${VAE:-}" ]]; then
+  VAE=$(find "$MODELS_DIR" -maxdepth 1 -name '*vae*.safetensors' \
+          ! -name '*audio_vae*' 2>/dev/null | head -1 || true)
+fi
 
 if [[ -z "${DIT:-}" || -z "${VAE:-}" || -z "${T5:-}" ]]; then
   echo "❌ Model files not found in $MODELS_DIR"
-  echo "  expected: ltx-*-Q4_K_M.gguf  /  *vae*.safetensors  /  t5-*.gguf"
+  echo "  expected: ltx-*-Q4_K_M.gguf  /  *video_vae*.safetensors  /  t5-*.gguf"
   ls -la "$MODELS_DIR" 2>&1 || echo "(directory does not exist)"
   exit 1
 fi
@@ -34,9 +40,21 @@ if [[ ! -x "$BINARY" ]]; then
   exit 1
 fi
 
-echo "DiT: $DIT"
-echo "VAE: $VAE"
-echo "T5 : $T5"
+# ── FIX 2: normalise frames to the nearest valid 8n+1 value ──
+if (( FRAMES < 1 )); then
+  echo "❌ frames must be positive, got $FRAMES"; exit 1
+fi
+if (( FRAMES % 8 != 1 )); then
+  # round UP to the next 8n+1
+  NORMALIZED=$(( ((FRAMES - 1) / 8 + 1) * 8 + 1 ))
+  echo "⚠️  frames=$FRAMES invalid (LTX requires 8n+1); using $NORMALIZED"
+  FRAMES=$NORMALIZED
+fi
+
+echo "DiT : $DIT"
+echo "VAE : $VAE"
+echo "T5  : $T5"
+echo "Config: frames=$FRAMES  ${WIDTH}x${HEIGHT}  steps=$STEPS  cfg=$CFG"
 
 mkdir -p outputs
 TMP_DIR="outputs/tmp_${NAME}"

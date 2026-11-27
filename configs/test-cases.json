@@ -2,7 +2,7 @@
     {
         "name": "sunset",
         "prompt": "A calm sunset over the ocean, cinematic",
-        "frames": 16,
+        "frames": 17,
         "height": 256,
         "width": 256,
         "steps": 20,
@@ -11,7 +11,7 @@
     {
         "name": "forest",
         "prompt": "A misty forest with tall trees, soft light",
-        "frames": 16,
+        "frames": 17,
         "height": 256,
         "width": 256,
         "steps": 20,
@@ -20,7 +20,7 @@
     {
         "name": "city",
         "prompt": "Cyberpunk city street at night, neon lights",
-        "frames": 16,
+        "frames": 17,
         "height": 256,
         "width": 256,
         "steps": 20,

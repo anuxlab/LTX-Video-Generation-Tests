@@ -15,25 +15,37 @@ while [[ $# -gt 0 ]]; do
 done
 
 MODELS_DIR="ltx.cpp/models"
+BINARY="./ltx-generate"
 
-DIT=$(ls "$MODELS_DIR"/ltxv-2b-*-Q4_K_M.gguf 2>/dev/null | head -1)
-VAE=$(ls "$MODELS_DIR"/ltxv-vae-*.gguf          2>/dev/null | head -1)
-T5=$( ls "$MODELS_DIR"/t5-xxl-*.gguf           2>/dev/null | head -1)
+# Use find (never fails the pipeline) instead of ls | head
+DIT=$(find "$MODELS_DIR" -maxdepth 1 -name 'ltx-*-Q4_K_M.gguf' 2>/dev/null | head -1 || true)
+VAE=$(find "$MODELS_DIR" -maxdepth 1 -name '*vae*.safetensors'  2>/dev/null | head -1 || true)
+T5=$( find "$MODELS_DIR" -maxdepth 1 -name 't5-*.gguf'          2>/dev/null | head -1 || true)
 
 if [[ -z "${DIT:-}" || -z "${VAE:-}" || -z "${T5:-}" ]]; then
   echo "❌ Model files not found in $MODELS_DIR"
-  ls -la "$MODELS_DIR" || true
+  echo "  expected: ltx-*-Q4_K_M.gguf  /  *vae*.safetensors  /  t5-*.gguf"
+  ls -la "$MODELS_DIR" 2>&1 || echo "(directory does not exist)"
   exit 1
 fi
+
+if [[ ! -x "$BINARY" ]]; then
+  echo "❌ $BINARY missing or not executable"
+  exit 1
+fi
+
+echo "DiT: $DIT"
+echo "VAE: $VAE"
+echo "T5 : $T5"
 
 mkdir -p outputs
 TMP_DIR="outputs/tmp_${NAME}"
 mkdir -p "$TMP_DIR"
 
-./ltx-generate \
-  --dit   "$DIT" \
-  --vae   "$VAE" \
-  --t5    "$T5" \
+"$BINARY" \
+  --dit    "$DIT" \
+  --vae    "$VAE" \
+  --t5     "$T5" \
   --prompt "$PROMPT" \
   --frames "$FRAMES" \
   --height "$HEIGHT" \

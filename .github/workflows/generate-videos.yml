@@ -6,18 +6,36 @@ on:
 permissions:
   contents: write
 
+# Prevent overlapping runs from racing on the same branch
+concurrency:
+  group: generate-videos-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  # ─────────────────────────────────────────────────────────────
+  # 1. Read configs/test-cases.json and expose it as a matrix
+  # ─────────────────────────────────────────────────────────────
   prepare-matrix:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4
-      - id: set-matrix
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ensure jq is available
+        run: |
+          command -v jq >/dev/null || (sudo apt-get update && sudo apt-get install -y jq)
+
+      - name: Build matrix JSON
+        id: set-matrix
         run: |
           MATRIX_JSON=$(jq -c . configs/test-cases.json)
           echo "matrix=$MATRIX_JSON" >> "$GITHUB_OUTPUT"
 
+  # ─────────────────────────────────────────────────────────────
+  # 2. Parallel video generation — one job per test case
+  # ─────────────────────────────────────────────────────────────
   generate:
     needs: prepare-matrix
     runs-on: ubuntu-latest
@@ -35,37 +53,48 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake build-essential libopenblas-dev ffmpeg wget jq
 
-      # ← FIX 1: belt-and-suspenders. Works even if the exec bit is missing in git.
       - name: Make scripts executable
         run: chmod +x scripts/*.sh
 
-      # ← FIX 2: clone/build FIRST so ltx.cpp/models exists before we cache it.
-      - name: Build ltx.cpp (CPU)
+      # ── Clone upstream source + submodules (fast) ─────────────
+      - name: Clone ltx.cpp and submodules
+        run: bash scripts/clone-ltx.sh
+
+      # ── Restore compiled build tree to skip ~2-3 min rebuild ─
+      - name: Restore build cache
+        uses: actions/cache@v4
+        with:
+          path: ltx.cpp/build
+          key: ltx-build-v1
+
+      - name: Build ltx.cpp (incremental on cache hit)
         run: bash scripts/build-ltx.sh
+
       - name: Verify ltx-generate binary
         run: |
           set -e
           test -x ltx-generate || { echo "❌ ltx-generate missing or not executable"; exit 1; }
           file ltx-generate
-          # capture exit code without failing on non-zero (e.g. no --help flag)
-          timeout 10 ./ltx-generate --help || echo "ℹ️  --help exited non-zero (expected for experimental builds)"
+          timeout 10 ./ltx-generate --help \
+            || echo "ℹ️  --help exited non-zero (expected for experimental builds)"
 
-      # ← FIX 3: cache the real directory, not a symlink target.
-      - name: Cache GGUF models
+      # ── Restore GGUF weights (~4 GB) to skip re-download ─────
+      - name: Restore model cache
         id: cache-models
         uses: actions/cache@v4
         with:
           path: ltx.cpp/models
           key: ltx-models-q4km-v1
 
-      - name: Download models (Q4_K_M)
+      - name: Download models (only on cache miss)
         if: steps.cache-models.outputs.cache-hit != 'true'
         run: bash scripts/download-models.sh
 
+      # ── Run inference + mux to MP4 ────────────────────────────
       - name: Generate video – ${{ matrix.name }}
         run: |
           bash scripts/run-inference.sh \
-            --name "${{ matrix.name }}" \
+            --name   "${{ matrix.name }}" \
             --prompt "${{ matrix.prompt }}" \
             --frames "${{ matrix.frames }}" \
             --height "${{ matrix.height }}" \

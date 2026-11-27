@@ -67,7 +67,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ltx.cpp/build
-          key: ltx-build-v2
+          key: ltx-build-v3
 
       - name: Build ltx.cpp (incremental on cache hit)
         run: bash scripts/build-ltx.sh

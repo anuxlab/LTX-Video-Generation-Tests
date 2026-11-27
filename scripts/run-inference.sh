@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Parse arguments
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --name)   NAME="$2"; shift 2;;
+    --prompt) PROMPT="$2"; shift 2;;
+    --frames) FRAMES="$2"; shift 2;;
+    --height) HEIGHT="$2"; shift 2;;
+    --width)  WIDTH="$2"; shift 2;;
+    --steps)  STEPS="$2"; shift 2;;
+    --cfg)    CFG="$2"; shift 2;;
+    *) echo "Unknown option: $1"; exit 1;;
+  esac
+done
+
+# Locate model files
+DIT=$(ls models/ltxv-2b-*-Q4_K_M.gguf 2>/dev/null | head -1)
+VAE=$(ls models/ltxv-vae-*.gguf 2>/dev/null | head -1)
+T5=$(ls models/t5-xxl-*.gguf 2>/dev/null | head -1)
+
+if [[ -z "$DIT" || -z "$VAE" || -z "$T5" ]]; then
+  echo "❌ Model files not found. Run download-models.sh first."
+  exit 1
+fi
+
+mkdir -p outputs
+TMP_DIR="outputs/tmp_${NAME}"
+mkdir -p "$TMP_DIR"
+
+# Run inference (PPM frames)
+./ltx-generate \
+  --dit   "$DIT" \
+  --vae   "$VAE" \
+  --t5    "$T5" \
+  --prompt "$PROMPT" \
+  --frames "$FRAMES" \
+  --height "$HEIGHT" \
+  --width  "$WIDTH" \
+  --steps  "$STEPS" \
+  --cfg    "$CFG" \
+  --out    "$TMP_DIR/frame"
+
+# Convert PPM → MP4
+ffmpeg -y -framerate 24 \
+  -i "$TMP_DIR/frame_%04d.ppm" \
+  -c:v libx264 -pix_fmt yuv420p \
+  "outputs/${NAME}.mp4"
+
+# Clean up temporary frames
+rm -rf "$TMP_DIR"
+
+echo "✅ Generated outputs/${NAME}.mp4"

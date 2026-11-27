@@ -1,0 +1,75 @@
+name: Generate LTX videos (CPU)
+
+on:
+  workflow_dispatch:          # manual trigger
+  # you can also add a schedule if you want
+
+permissions:
+  contents: write             # needed to push generated files back
+
+jobs:
+  # ──────────────────────────────────────────────
+  # 1. Read test-cases.json and expose it as a matrix
+  # ──────────────────────────────────────────────
+  prepare-matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: set-matrix
+        run: |
+          MATRIX_JSON=$(jq -c . configs/test-cases.json)
+          echo "matrix=$MATRIX_JSON" >> "$GITHUB_OUTPUT"
+
+  # ──────────────────────────────────────────────
+  # 2. Parallel video generation (one job per test case)
+  # ──────────────────────────────────────────────
+  generate:
+    needs: prepare-matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 360          # 6 hours – enough for a few short clips
+    strategy:
+      fail-fast: false            # one failure should not cancel others
+      matrix:
+        include: ${{ fromJson(needs.prepare-matrix.outputs.matrix) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential libopenblas-dev ffmpeg wget
+
+      # Cache model files to avoid re‑downloading on every run
+      - name: Cache GGUF models
+        uses: actions/cache@v4
+        with:
+          path: models/
+          key: ltx-models-q4km-v1
+
+      - name: Build ltx.cpp (CPU)
+        run: ./scripts/build-ltx.sh
+
+      - name: Download models (Q4_K_M)
+        run: ./scripts/download-models.sh
+
+      - name: Generate video – ${{ matrix.name }}
+        run: |
+          ./scripts/run-inference.sh \
+            --name "${{ matrix.name }}" \
+            --prompt "${{ matrix.prompt }}" \
+            --frames "${{ matrix.frames }}" \
+            --height "${{ matrix.height }}" \
+            --width  "${{ matrix.width }}" \
+            --steps  "${{ matrix.steps }}" \
+            --cfg    "${{ matrix.cfg }}"
+
+      - name: Commit generated video
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "Add generated video: ${{ matrix.name }} [skip ci]"
+          file_pattern: outputs/${{ matrix.name }}.mp4
+          commit_options: '--no-verify'
+          push_options: '--force'

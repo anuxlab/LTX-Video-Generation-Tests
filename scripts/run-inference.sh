@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Parse arguments
 while [[ $# -gt 0 ]]; do
   case $1 in
     --name)   NAME="$2"; shift 2;;
@@ -15,13 +14,15 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Locate model files
-DIT=$(ls models/ltxv-2b-*-Q4_K_M.gguf 2>/dev/null | head -1)
-VAE=$(ls models/ltxv-vae-*.gguf 2>/dev/null | head -1)
-T5=$(ls models/t5-xxl-*.gguf 2>/dev/null | head -1)
+MODELS_DIR="ltx.cpp/models"
 
-if [[ -z "$DIT" || -z "$VAE" || -z "$T5" ]]; then
-  echo "❌ Model files not found. Run download-models.sh first."
+DIT=$(ls "$MODELS_DIR"/ltxv-2b-*-Q4_K_M.gguf 2>/dev/null | head -1)
+VAE=$(ls "$MODELS_DIR"/ltxv-vae-*.gguf          2>/dev/null | head -1)
+T5=$( ls "$MODELS_DIR"/t5-xxl-*.gguf           2>/dev/null | head -1)
+
+if [[ -z "${DIT:-}" || -z "${VAE:-}" || -z "${T5:-}" ]]; then
+  echo "❌ Model files not found in $MODELS_DIR"
+  ls -la "$MODELS_DIR" || true
   exit 1
 fi
 
@@ -29,7 +30,6 @@ mkdir -p outputs
 TMP_DIR="outputs/tmp_${NAME}"
 mkdir -p "$TMP_DIR"
 
-# Run inference (PPM frames)
 ./ltx-generate \
   --dit   "$DIT" \
   --vae   "$VAE" \
@@ -42,13 +42,10 @@ mkdir -p "$TMP_DIR"
   --cfg    "$CFG" \
   --out    "$TMP_DIR/frame"
 
-# Convert PPM → MP4
 ffmpeg -y -framerate 24 \
   -i "$TMP_DIR/frame_%04d.ppm" \
   -c:v libx264 -pix_fmt yuv420p \
   "outputs/${NAME}.mp4"
 
-# Clean up temporary frames
 rm -rf "$TMP_DIR"
-
 echo "✅ Generated outputs/${NAME}.mp4"

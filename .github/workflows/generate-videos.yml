@@ -89,7 +89,16 @@ jobs:
       - name: Download models (only on cache miss)
         if: steps.cache-models.outputs.cache-hit != 'true'
         run: bash scripts/download-models.sh
-
+      
+      - name: Memory headroom
+        run: |
+          echo "──── /proc/meminfo ────"
+          grep -E 'MemTotal|MemFree|MemAvailable|SwapTotal|SwapFree' /proc/meminfo || true
+          echo "──── model sizes on disk ────"
+          du -h ltx.cpp/models/* 2>/dev/null || true
+          echo "──── disk free ────"
+          df -h .
+          
       # ── Run inference + mux to MP4 ────────────────────────────
       - name: Generate video – ${{ matrix.name }}
         run: |

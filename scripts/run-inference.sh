@@ -18,7 +18,8 @@ MODELS_DIR="ltx.cpp/models"
 BINARY="./ltx-generate"
 
 # ── FIX 1: explicitly prefer the *video* VAE, never the audio one ──
-DIT=$(find "$MODELS_DIR" -maxdepth 1 -name 'ltx-*-Q4_K_M.gguf'     2>/dev/null | head -1 || true)
+# DIT=$(find "$MODELS_DIR" -maxdepth 1 -name 'ltx-*-Q4_K_M.gguf'     2>/dev/null | head -1 || true)
+DIT=$(find "$MODELS_DIR" -maxdepth 1 -name 'ltx-*-Q*_K*.gguf' 2>/dev/null | head -1 || true)
 VAE=$(find "$MODELS_DIR" -maxdepth 1 -name '*video_vae*.safetensors' 2>/dev/null | head -1 || true)
 T5=$( find "$MODELS_DIR" -maxdepth 1 -name 't5-*.gguf'             2>/dev/null | head -1 || true)
 

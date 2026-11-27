@@ -1,0 +1,4 @@
+ltx.cpp/
+ltx-generate
+outputs/tmp_*/
+*.ppm

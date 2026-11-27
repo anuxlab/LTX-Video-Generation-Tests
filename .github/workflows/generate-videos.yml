@@ -1,16 +1,12 @@
 name: Generate LTX videos (CPU)
 
 on:
-  workflow_dispatch:          # manual trigger
-  # you can also add a schedule if you want
+  workflow_dispatch:
 
 permissions:
-  contents: write             # needed to push generated files back
+  contents: write
 
 jobs:
-  # ──────────────────────────────────────────────
-  # 1. Read test-cases.json and expose it as a matrix
-  # ──────────────────────────────────────────────
   prepare-matrix:
     runs-on: ubuntu-latest
     outputs:
@@ -22,15 +18,12 @@ jobs:
           MATRIX_JSON=$(jq -c . configs/test-cases.json)
           echo "matrix=$MATRIX_JSON" >> "$GITHUB_OUTPUT"
 
-  # ──────────────────────────────────────────────
-  # 2. Parallel video generation (one job per test case)
-  # ──────────────────────────────────────────────
   generate:
     needs: prepare-matrix
     runs-on: ubuntu-latest
-    timeout-minutes: 360          # 6 hours – enough for a few short clips
+    timeout-minutes: 360
     strategy:
-      fail-fast: false            # one failure should not cancel others
+      fail-fast: false
       matrix:
         include: ${{ fromJson(needs.prepare-matrix.outputs.matrix) }}
     steps:
@@ -40,24 +33,31 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake build-essential libopenblas-dev ffmpeg wget
+          sudo apt-get install -y cmake build-essential libopenblas-dev ffmpeg wget jq
 
-      # Cache model files to avoid re‑downloading on every run
+      # ← FIX 1: belt-and-suspenders. Works even if the exec bit is missing in git.
+      - name: Make scripts executable
+        run: chmod +x scripts/*.sh
+
+      # ← FIX 2: clone/build FIRST so ltx.cpp/models exists before we cache it.
+      - name: Build ltx.cpp (CPU)
+        run: bash scripts/build-ltx.sh
+
+      # ← FIX 3: cache the real directory, not a symlink target.
       - name: Cache GGUF models
+        id: cache-models
         uses: actions/cache@v4
         with:
-          path: models/
+          path: ltx.cpp/models
           key: ltx-models-q4km-v1
 
-      - name: Build ltx.cpp (CPU)
-        run: ./scripts/build-ltx.sh
-
       - name: Download models (Q4_K_M)
-        run: ./scripts/download-models.sh
+        if: steps.cache-models.outputs.cache-hit != 'true'
+        run: bash scripts/download-models.sh
 
       - name: Generate video – ${{ matrix.name }}
         run: |
-          ./scripts/run-inference.sh \
+          bash scripts/run-inference.sh \
             --name "${{ matrix.name }}" \
             --prompt "${{ matrix.prompt }}" \
             --frames "${{ matrix.frames }}" \
